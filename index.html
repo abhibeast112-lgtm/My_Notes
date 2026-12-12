@@ -6,7 +6,7 @@
   <title>Bāng Wǒ</title> <!-- Bang wo means help me in chinese . My app is to help me :smile-->
   <link rel="preconnect" href="https://fonts.googleapis.com">  <!-- Fonts for the chinese text as I wanna name the app in chinese -->
   <link href="https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@500;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css"> <!-- linking the css file -->
+  <link rel="stylesheet" href="style.css?v=2"> <!-- linking the css file -->
 </head>
 <body>
 
@@ -54,7 +54,7 @@
         </div>
       </header>
 
-      <main class="hero">
+      <main class="hero" id="heroSection">
         <p class="hero-eyebrow">Quote of the day</p>
         <blockquote class="hero-quote" id="quoteText">
           The secret of getting ahead is getting started.
@@ -63,9 +63,222 @@
         <div class="brush-stroke" aria-hidden="true"></div>
       </main>
 
+      <!-- Cybersecurity Daily Notes Workspace -->
+      <section class="notes-workspace" id="notesSection" hidden aria-label="Daily Cybersecurity Notes">
+        <div class="notes-header">
+          <div>
+            <p class="notes-eyebrow">Daily Study Log</p>
+            <h1 class="notes-title">Cybersecurity Notes <span class="notes-count" id="notesCount">0</span></h1>
+          </div>
+          <div class="notes-header-actions">
+            <button type="button" class="text-btn" id="seedSampleBtn">Load sample note</button>
+            <button type="button" class="primary-btn" id="newNoteBtn">+ New note</button>
+          </div>
+        </div>
+
+        <div class="notes-filters" role="search" aria-label="Filter notes">
+          <div class="filter-field filter-search">
+            <label for="noteSearchInput" class="sr-only">Search notes</label>
+            <input
+              type="search"
+              id="noteSearchInput"
+              class="input-control"
+              placeholder="Search title, markdown content, tools, files..."
+            >
+          </div>
+          <div class="filter-field">
+            <label for="domainFilter" class="sr-only">Filter by domain</label>
+            <select id="domainFilter" class="input-control">
+              <option value="all">All domains</option>
+            </select>
+          </div>
+          <div class="filter-field">
+            <label for="toolFilter" class="sr-only">Filter by tool</label>
+            <select id="toolFilter" class="input-control">
+              <option value="all">All tools</option>
+            </select>
+          </div>
+          <button type="button" class="text-btn" id="clearFiltersBtn" hidden>Clear</button>
+        </div>
+
+        <div class="notes-layout">
+          <div class="notes-list-pane" aria-label="Notes list">
+            <div class="notes-list" id="notesList"></div>
+            <div class="notes-empty" id="notesListEmpty" hidden>
+              <p class="notes-empty-title" id="notesEmptyTitle">No notes yet</p>
+              <p class="notes-empty-copy" id="notesEmptyCopy">Capture today's lab, tools, and takeaways in Markdown.</p>
+              <div class="notes-empty-actions">
+                <button type="button" class="primary-btn" id="emptyNewNoteBtn">Create a note</button>
+                <button type="button" class="text-btn" id="emptyClearFiltersBtn" hidden>Reset filters</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="note-detail-pane" id="noteDetailPanel">
+            <!-- Idle state when no note is selected -->
+            <div class="note-detail-idle" id="noteDetailIdle">
+              <p class="notes-eyebrow">Inspector</p>
+              <h2 class="idle-heading">Select a note or start a new entry</h2>
+              <p class="idle-copy">Track domain focus, tools used, confidence (1–5), GitHub repos, and linked class files.</p>
+            </div>
+
+            <!-- View Mode -->
+            <article class="note-viewer" id="noteViewer" hidden>
+              <div class="viewer-top">
+                <div class="viewer-meta-row">
+                  <span class="domain-badge" id="viewerDomain"></span>
+                  <time class="viewer-date" id="viewerDate"></time>
+                  <span class="confidence-badge" id="viewerConfidence"></span>
+                </div>
+                <div class="viewer-actions">
+                  <button type="button" class="text-btn" id="editNoteBtn">Edit</button>
+                  <button type="button" class="text-btn danger-text" id="deleteNoteBtn">Delete</button>
+                </div>
+              </div>
+
+              <h2 class="viewer-title" id="viewerTitle"></h2>
+
+              <div class="viewer-links" id="viewerMetadata">
+                <div class="meta-block" id="viewerToolsBlock" hidden>
+                  <span class="meta-label">Tools used</span>
+                  <div class="chip-list" id="viewerTools"></div>
+                </div>
+                <div class="meta-block" id="viewerRepoBlock" hidden>
+                  <span class="meta-label">GitHub repo</span>
+                  <a class="repo-link" id="viewerRepoLink" target="_blank" rel="noopener noreferrer"></a>
+                </div>
+                <div class="meta-block" id="viewerFilesBlock" hidden>
+                  <span class="meta-label">Class files</span>
+                  <div class="chip-list" id="viewerFiles"></div>
+                </div>
+              </div>
+
+              <div class="viewer-divider" aria-hidden="true"></div>
+
+              <div class="markdown-body" id="noteRenderedContent"></div>
+            </article>
+
+            <!-- Create / Edit Form Mode -->
+            <form class="note-form" id="noteForm" hidden novalidate>
+              <div class="form-header">
+                <h2 class="form-heading" id="noteFormHeading">New cybersecurity note</h2>
+                <button type="button" class="text-btn" id="cancelFormBtn">Cancel</button>
+              </div>
+
+              <div class="form-grid">
+                <div class="form-group form-span-2">
+                  <label for="noteTitleInput" class="form-label">Title <span class="req">*</span></label>
+                  <input
+                    type="text"
+                    id="noteTitleInput"
+                    class="input-control"
+                    placeholder="e.g., TCP Handshake & SYN Scan Analysis"
+                    required
+                  >
+                </div>
+
+                <div class="form-group">
+                  <label for="noteDateInput" class="form-label">Date <span class="req">*</span></label>
+                  <input type="date" id="noteDateInput" class="input-control" required>
+                </div>
+
+                <div class="form-group">
+                  <label for="noteDomainInput" class="form-label">Domain <span class="req">*</span></label>
+                  <select id="noteDomainInput" class="input-control" required></select>
+                </div>
+
+                <div class="form-group form-span-2">
+                  <span class="form-label">Confidence level (1–5)</span>
+                  <div class="confidence-picker" id="confidencePicker" role="radiogroup" aria-label="Confidence level">
+                    <button type="button" class="confidence-btn" data-level="1" aria-pressed="false">1 · Exposed</button>
+                    <button type="button" class="confidence-btn" data-level="2" aria-pressed="false">2 · Exploring</button>
+                    <button type="button" class="confidence-btn" data-level="3" aria-pressed="true">3 · Practicing</button>
+                    <button type="button" class="confidence-btn" data-level="4" aria-pressed="false">4 · Solid</button>
+                    <button type="button" class="confidence-btn" data-level="5" aria-pressed="false">5 · Fluent</button>
+                  </div>
+                  <input type="hidden" id="noteConfidenceInput" value="3">
+                </div>
+
+                <div class="form-group form-span-2">
+                  <label for="noteToolsInput" class="form-label">Tools used</label>
+                  <input
+                    type="text"
+                    id="noteToolsInput"
+                    class="input-control"
+                    placeholder="Comma-separated, e.g., Nmap, Wireshark, Burp Suite"
+                  >
+                  <div class="quick-tools" id="quickToolsBar" aria-label="Quick add common tools"></div>
+                </div>
+
+                <div class="form-group">
+                  <label for="noteRepoInput" class="form-label">Linked GitHub repo <span class="opt">(optional)</span></label>
+                  <input
+                    type="url"
+                    id="noteRepoInput"
+                    class="input-control"
+                    placeholder="https://github.com/user/lab-repo"
+                  >
+                </div>
+
+                <div class="form-group">
+                  <div class="label-row">
+                    <label for="noteFilesInput" class="form-label">Linked class files</label>
+                    <label for="noteFilePicker" class="file-picker-btn">Attach filenames</label>
+                    <input type="file" id="noteFilePicker" multiple hidden>
+                  </div>
+                  <input
+                    type="text"
+                    id="noteFilesInput"
+                    class="input-control"
+                    placeholder="e.g., lab03.pcap, lecture_05.pdf"
+                  >
+                </div>
+
+                <div class="form-group form-span-2">
+                  <div class="editor-toolbar">
+                    <label for="noteContentInput" class="form-label">Notes (Markdown supported)</label>
+                    <div class="editor-tabs" role="tablist">
+                      <button type="button" class="tab-btn active" id="writeTabBtn" role="tab" aria-selected="true">Write</button>
+                      <button type="button" class="tab-btn" id="previewTabBtn" role="tab" aria-selected="false">Preview</button>
+                    </div>
+                  </div>
+                  <textarea
+                    id="noteContentInput"
+                    class="input-control textarea-control"
+                    rows="10"
+                    placeholder="## Key Findings&#10;- Observed SYN/ACK timing...&#10;&#10;```bash&#10;nmap -sS -Pn 10.0.0.5&#10;```"
+                  ></textarea>
+                  <div class="markdown-body editor-preview" id="notePreviewPane" hidden></div>
+                </div>
+              </div>
+
+              <p class="form-error" id="noteFormError" role="alert" hidden></p>
+
+              <div class="form-actions">
+                <button type="button" class="text-btn" id="cancelFormBottomBtn">Cancel</button>
+                <button type="submit" class="primary-btn" id="saveNoteBtn">Save note</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      </section>
+
+      <!-- Placeholder for other sections -->
+      <section class="section-placeholder" id="placeholderSection" hidden>
+        <p class="hero-eyebrow" id="placeholderEyebrow">Section</p>
+        <h2 class="placeholder-title" id="placeholderTitle">Coming soon</h2>
+        <p class="placeholder-copy" id="placeholderCopy">This workspace is not wired up yet. Head to Notes to log your daily cybersecurity study.</p>
+        <button type="button" class="primary-btn" id="goToNotesBtn">Open Notes</button>
+      </section>
+
     </div>
   </div>
 
+  <div class="status-toast" id="statusToast" role="status" aria-live="polite" hidden></div>
+
+  <!-- Markdown parser + DOMPurify sanitizer (CDN) -->
+  <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/dompurify@3/dist/purify.min.js"></script>
   <script src="script.js"></script>
 </body>
 </html>
