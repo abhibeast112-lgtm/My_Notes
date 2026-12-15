@@ -6,7 +6,7 @@
   <title>Bāng Wǒ</title> <!-- Bang wo means help me in chinese . My app is to help me :smile-->
   <link rel="preconnect" href="https://fonts.googleapis.com">  <!-- Fonts for the chinese text as I wanna name the app in chinese -->
   <link href="https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@500;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=2"> <!-- linking the css file -->
+  <link rel="stylesheet" href="style.css?v=3"> <!-- linking the css file -->
 </head>
 <body>
 
@@ -27,6 +27,10 @@
         <a href="#" class="nav-item" data-section="duedates">
           <span class="nav-icon">◔</span>
           <span>Due dates</span>
+        </a>
+        <a href="#" class="nav-item" data-section="roadmap">
+          <span class="nav-icon">◷</span>
+          <span>Weekly Roadmap &amp; Deadlines</span>
         </a>
         <a href="#" class="nav-item" data-section="notes">
           <span class="nav-icon">✎</span>
@@ -151,6 +155,10 @@
                   <span class="meta-label">Class files</span>
                   <div class="chip-list" id="viewerFiles"></div>
                 </div>
+                <div class="meta-block" id="viewerRoadmapBlock" hidden>
+                  <span class="meta-label">Roadmap topics</span>
+                  <div class="chip-list" id="viewerRoadmapTopics"></div>
+                </div>
               </div>
 
               <div class="viewer-divider" aria-hidden="true"></div>
@@ -259,6 +267,147 @@
                 <button type="submit" class="primary-btn" id="saveNoteBtn">Save note</button>
               </div>
             </form>
+          </div>
+        </div>
+      </section>
+
+      <!-- Weekly Roadmap & Deadlines Workspace -->
+      <section class="roadmap-workspace" id="roadmapSection" hidden aria-label="Weekly Roadmap and Deadlines">
+        <div class="notes-header">
+          <div>
+            <p class="notes-eyebrow">Weekly Study Plan</p>
+            <h1 class="notes-title">Weekly Roadmap &amp; Deadlines <span class="notes-count" id="roadmapCount">0</span></h1>
+          </div>
+          <div class="notes-header-actions">
+            <button type="button" class="text-btn" id="seedRoadmapSampleBtn">Load sample topics</button>
+            <button type="button" class="primary-btn" id="focusNewTopicBtn">+ Add topic</button>
+          </div>
+        </div>
+
+        <!-- Weekly Progress Bar -->
+        <div class="roadmap-progress-card" aria-label="Current week progress">
+          <div class="progress-header">
+            <div>
+              <p class="notes-eyebrow" id="roadmapWeekRange">Current week</p>
+              <p class="progress-summary" id="roadmapProgressStats">0 of 0 topics completed this week</p>
+            </div>
+            <span class="progress-pct-badge" id="roadmapProgressPct">0%</span>
+          </div>
+          <div
+            class="progress-track"
+            role="progressbar"
+            id="roadmapProgressBar"
+            aria-label="Weekly topic completion percentage"
+            aria-valuemin="0"
+            aria-valuemax="100"
+            aria-valuenow="0"
+          >
+            <div class="progress-fill" id="roadmapProgressFill" style="width: 0%;"></div>
+          </div>
+          <div class="progress-meta-chips" id="roadmapSummaryChips"></div>
+        </div>
+
+        <!-- Add / Edit Study Topic Form -->
+        <form class="roadmap-form-card" id="topicForm" novalidate>
+          <div class="form-header">
+            <h2 class="form-heading" id="topicFormHeading">Add weekly study topic</h2>
+            <button type="button" class="text-btn" id="cancelTopicEditBtn" hidden>Cancel edit</button>
+          </div>
+
+          <div class="roadmap-form-grid">
+            <div class="form-group roadmap-span-2">
+              <label for="topicTitleInput" class="form-label">Study topic <span class="req">*</span></label>
+              <input
+                type="text"
+                id="topicTitleInput"
+                class="input-control"
+                placeholder="e.g., Packet Capture &amp; TCP Flags Lab"
+                required
+              >
+            </div>
+
+            <div class="form-group">
+              <label for="topicPriorityInput" class="form-label">Priority <span class="req">*</span></label>
+              <select id="topicPriorityInput" class="input-control" required>
+                <option value="Core">Core</option>
+                <option value="Deep Dive">Deep Dive</option>
+              </select>
+            </div>
+
+            <div class="form-group">
+              <label for="topicDeadlineInput" class="form-label">Deadline (date &amp; time) <span class="req">*</span></label>
+              <input type="datetime-local" id="topicDeadlineInput" class="input-control" required>
+            </div>
+
+            <div class="form-group roadmap-form-check-group">
+              <label class="checkbox-label" for="topicCompletedInput">
+                <input type="checkbox" id="topicCompletedInput" class="checkbox-control">
+                <span>Mark as completed</span>
+              </label>
+            </div>
+
+            <div class="form-group roadmap-span-2" id="topicLinkedNoteGroup" hidden>
+              <label for="topicLinkedNoteInput" class="form-label">Link to daily note <span class="opt">(optional)</span></label>
+              <select id="topicLinkedNoteInput" class="input-control">
+                <option value="">No daily note linked</option>
+              </select>
+            </div>
+          </div>
+
+          <p class="form-error" id="topicFormError" role="alert" hidden></p>
+
+          <div class="form-actions">
+            <button type="submit" class="primary-btn" id="saveTopicBtn">Add topic</button>
+          </div>
+        </form>
+
+        <!-- Roadmap Filters -->
+        <div class="notes-filters" role="search" aria-label="Filter study topics">
+          <div class="filter-field filter-search">
+            <label for="roadmapSearchInput" class="sr-only">Search study topics</label>
+            <input
+              type="search"
+              id="roadmapSearchInput"
+              class="input-control"
+              placeholder="Search study topics..."
+            >
+          </div>
+          <div class="filter-field">
+            <label for="roadmapWeekFilter" class="sr-only">Filter by timeframe</label>
+            <select id="roadmapWeekFilter" class="input-control">
+              <option value="all">All weeks</option>
+              <option value="this-week">Current week</option>
+            </select>
+          </div>
+          <div class="filter-field">
+            <label for="roadmapPriorityFilter" class="sr-only">Filter by priority</label>
+            <select id="roadmapPriorityFilter" class="input-control">
+              <option value="all">All priorities</option>
+              <option value="Core">Core</option>
+              <option value="Deep Dive">Deep Dive</option>
+            </select>
+          </div>
+          <div class="filter-field">
+            <label for="roadmapStatusFilter" class="sr-only">Filter by status</label>
+            <select id="roadmapStatusFilter" class="input-control">
+              <option value="all">All statuses</option>
+              <option value="pending">Pending</option>
+              <option value="completed">Completed</option>
+              <option value="warning">Overdue &amp; Due soon</option>
+            </select>
+          </div>
+          <button type="button" class="text-btn" id="clearRoadmapFiltersBtn" hidden>Clear</button>
+        </div>
+
+        <!-- Topics List -->
+        <div class="roadmap-list" id="roadmapList"></div>
+
+        <div class="notes-empty" id="roadmapEmpty" hidden>
+          <p class="notes-empty-title" id="roadmapEmptyTitle">No study topics yet</p>
+          <p class="notes-empty-copy" id="roadmapEmptyCopy">Add your weekly Core and Deep Dive topics with deadlines to track live countdowns and progress.</p>
+          <div class="notes-empty-actions">
+            <button type="button" class="primary-btn" id="emptyFocusTopicBtn">Add a topic</button>
+            <button type="button" class="text-btn" id="emptyClearRoadmapFiltersBtn" hidden>Reset filters</button>
           </div>
         </div>
       </section>
