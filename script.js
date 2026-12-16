@@ -12,6 +12,31 @@
 const STORAGE_KEY = "bangwo_cyber_notes_v1";
 const ROADMAP_STORAGE_KEY = "bangwo_weekly_roadmap_v1";
 
+const VAULT_FILE_TYPES = ["PDF", "MD", "TXT", "PPTX"];
+const VAULT_DB_NAME = "bangwo_vault_db";
+const VAULT_STORE_NAME = "handles";
+const VAULT_HANDLE_KEY = "cybersec_class_notes";
+const VAULT_TEXT_EXTENSIONS = new Set([
+  "txt",
+  "log",
+  "csv",
+  "json",
+  "yaml",
+  "yml",
+  "xml",
+  "conf",
+  "cfg",
+  "ini",
+  "sh",
+  "py",
+  "js",
+  "ts",
+  "html",
+  "css",
+  "sql",
+]);
+const VAULT_IMAGE_EXTENSIONS = new Set(["png", "jpg", "jpeg", "gif", "webp"]);
+
 const TOPIC_PRIORITIES = ["Core", "Deep Dive"];
 const DUE_SOON_HOURS = 48;
 
@@ -880,6 +905,377 @@ function renderMarkdownToSafeHtml(markdownText, libs = {}) {
 }
 
 // ----------------------------------------------------------------------------
+// 4b. Class Notes Vault (File System Access API + webkitdirectory Fallback)
+// ----------------------------------------------------------------------------
+
+function getVaultFileExtension(fileName) {
+  if (typeof fileName !== "string") return "";
+  const base = fileName.split(/[\\/]/).pop() || "";
+  const dotIdx = base.lastIndexOf(".");
+  if (dotIdx <= 0 || dotIdx === base.length - 1) return "";
+  return base.slice(dotIdx + 1).toLowerCase();
+}
+
+function classifyVaultFileType(fileName) {
+  const ext = getVaultFileExtension(fileName);
+  if (ext === "pdf") return "PDF";
+  if (ext === "md" || ext === "markdown") return "MD";
+  if (ext === "txt") return "TXT";
+  if (ext === "pptx" || ext === "ppt") return "PPTX";
+  return "OTHER";
+}
+
+function formatFileSize(bytes) {
+  const num = Number(bytes);
+  if (!Number.isFinite(num) || num <= 0) return "0 B";
+  const units = ["B", "KB", "MB", "GB"];
+  let idx = 0;
+  let value = num;
+  while (value >= 1024 && idx < units.length - 1) {
+    value /= 1024;
+    idx += 1;
+  }
+  return idx === 0 ? `${Math.round(value)} B` : `${value.toFixed(1)} ${units[idx]}`;
+}
+
+function extractFolderFromRelativePath(relativePath) {
+  if (typeof relativePath !== "string") return "";
+  const normalized = relativePath.replace(/\\/g, "/").replace(/^\/+|\/+$/g, "");
+  const lastSlash = normalized.lastIndexOf("/");
+  return lastSlash === -1 ? "" : normalized.slice(0, lastSlash);
+}
+
+function normalizeVaultFileEntry({
+  name,
+  relativePath,
+  size = 0,
+  lastModified = 0,
+  mimeType = "",
+  file = null,
+  handle = null,
+}) {
+  const cleanName = (name || relativePath?.split(/[\\/]/).pop() || "").trim();
+  const cleanPath = (relativePath || cleanName).replace(/\\/g, "/").replace(/^\/+/, "");
+  const extension = getVaultFileExtension(cleanName);
+  const fileType = classifyVaultFileType(cleanName);
+  const folderPath = extractFolderFromRelativePath(cleanPath);
+
+  return {
+    id: cleanPath,
+    name: cleanName,
+    relativePath: cleanPath,
+    folderPath,
+    extension,
+    fileType,
+    size: Number.isFinite(Number(size)) ? Number(size) : 0,
+    lastModified: Number.isFinite(Number(lastModified)) ? Number(lastModified) : 0,
+    mimeType: mimeType || "",
+    file,
+    handle,
+  };
+}
+
+function isIgnoredSystemFile(name) {
+  return name === ".DS_Store" || name === "Thumbs.db";
+}
+
+function sortVaultFiles(files) {
+  return [...files].sort((a, b) =>
+    (a.relativePath || a.name).localeCompare(b.relativePath || b.name, undefined, {
+      sensitivity: "base",
+    })
+  );
+}
+
+async function collectDirectoryHandleFiles(dirHandle, prefix = "") {
+  const collected = [];
+  const iterator =
+    typeof dirHandle.values === "function"
+      ? dirHandle.values()
+      : typeof dirHandle.entries === "function"
+        ? (async function* () {
+            for await (const [, entry] of dirHandle.entries()) {
+              yield entry;
+            }
+          })()
+        : null;
+
+  if (!iterator) {
+    throw new Error("Directory handle does not support iteration.");
+  }
+
+  for await (const entry of iterator) {
+    if (!entry || !entry.name || isIgnoredSystemFile(entry.name)) continue;
+    const nextPath = prefix ? `${prefix}/${entry.name}` : entry.name;
+    if (entry.kind === "directory") {
+      const nested = await collectDirectoryHandleFiles(entry, nextPath);
+      collected.push(...nested);
+    } else if (entry.kind === "file") {
+      const file = await entry.getFile();
+      collected.push(
+        normalizeVaultFileEntry({
+          name: entry.name,
+          relativePath: nextPath,
+          size: file.size,
+          lastModified: file.lastModified,
+          mimeType: file.type,
+          file,
+          handle: entry,
+        })
+      );
+    }
+  }
+
+  return sortVaultFiles(collected);
+}
+
+function collectFallbackInputFiles(fileList) {
+  const rawFiles = Array.from(fileList || []).filter(
+    (file) => file && file.name && !isIgnoredSystemFile(file.name)
+  );
+  if (rawFiles.length === 0) {
+    return { folderName: "", files: [] };
+  }
+
+  let detectedFolderName = "";
+  for (const file of rawFiles) {
+    const rel = (file.webkitRelativePath || "").replace(/\\/g, "/");
+    if (rel.includes("/")) {
+      detectedFolderName = rel.split("/")[0];
+      break;
+    }
+  }
+
+  const entries = rawFiles.map((file) => {
+    const rawRel = (file.webkitRelativePath || file.name).replace(/\\/g, "/");
+    const strippedRel =
+      detectedFolderName && rawRel.startsWith(`${detectedFolderName}/`)
+        ? rawRel.slice(detectedFolderName.length + 1)
+        : rawRel;
+
+    return normalizeVaultFileEntry({
+      name: file.name,
+      relativePath: strippedRel || file.name,
+      size: file.size,
+      lastModified: file.lastModified,
+      mimeType: file.type,
+      file,
+      handle: null,
+    });
+  });
+
+  return {
+    folderName: detectedFolderName || "Selected Folder",
+    files: sortVaultFiles(entries),
+  };
+}
+
+function getVaultTypeCounts(files) {
+  const counts = { all: 0, PDF: 0, MD: 0, TXT: 0, PPTX: 0, OTHER: 0 };
+  for (const file of files || []) {
+    counts.all += 1;
+    const type = file.fileType || classifyVaultFileType(file.name);
+    if (Object.prototype.hasOwnProperty.call(counts, type)) {
+      counts[type] += 1;
+    } else {
+      counts.OTHER += 1;
+    }
+  }
+  return counts;
+}
+
+function getVaultSubfolders(files) {
+  const folders = new Set();
+  for (const file of files || []) {
+    if (file.folderPath) {
+      folders.add(file.folderPath);
+    }
+  }
+  return Array.from(folders).sort((a, b) =>
+    a.localeCompare(b, undefined, { sensitivity: "base" })
+  );
+}
+
+function filterVaultFiles(files, filters = {}) {
+  const query = (filters.search || "").trim().toLowerCase();
+  const fileType = filters.fileType || "all";
+  const folder = filters.folder || "all";
+
+  return (files || []).filter((file) => {
+    if (fileType !== "all" && file.fileType !== fileType) {
+      return false;
+    }
+
+    if (folder === "__root__") {
+      if (file.folderPath) return false;
+    } else if (folder !== "all") {
+      if (file.folderPath !== folder) return false;
+    }
+
+    if (query) {
+      const haystack = `${file.name}\n${file.relativePath}\n${file.fileType}`.toLowerCase();
+      if (!haystack.includes(query)) return false;
+    }
+
+    return true;
+  });
+}
+
+function getVaultResourceLabel(file) {
+  if (!file) return "";
+  return file.relativePath || file.name || "";
+}
+
+function isFileLinkedToToday(file, notes, today = getTodayDateString()) {
+  const resourceLabel = typeof file === "string" ? file : getVaultResourceLabel(file);
+  const fileName = typeof file === "string" ? file : file?.name || "";
+  const targets = [resourceLabel, fileName]
+    .filter(Boolean)
+    .map((item) => item.toLowerCase());
+  if (targets.length === 0) return false;
+
+  return (notes || []).some((note) => {
+    if (note.date !== today) return false;
+    return (note.linkedClassFiles || []).some((linked) =>
+      targets.includes(String(linked).trim().toLowerCase())
+    );
+  });
+}
+
+function buildTodayNoteForVaultFile(resourceLabel, today = getTodayDateString()) {
+  return {
+    title: `Daily Cybersecurity Log — ${today}`,
+    date: today,
+    domain: CYBER_DOMAINS[0],
+    toolsUsed: [],
+    confidenceLevel: 3,
+    linkedGithubRepo: "",
+    linkedClassFiles: [resourceLabel],
+    content: [
+      "## Class Resources",
+      `- Attached from Class Notes Vault: \`${resourceLabel}\``,
+      "",
+      "## Key Takeaways",
+      "- ",
+    ].join("\n"),
+  };
+}
+
+async function attachResourceToTodayNote({
+  notes,
+  notesApi,
+  resourceLabel,
+  preferredNoteId = null,
+  today = getTodayDateString(),
+}) {
+  const cleanLabel = String(resourceLabel || "").trim();
+  if (!cleanLabel) {
+    throw new Error("Resource filename is required.");
+  }
+
+  const todayNotes = (notes || []).filter((note) => note.date === today);
+  const preferred =
+    preferredNoteId && todayNotes.find((note) => note.id === preferredNoteId);
+  const targetNote = preferred || todayNotes[0] || null;
+
+  if (!targetNote) {
+    const created = await notesApi.create(buildTodayNoteForVaultFile(cleanLabel, today));
+    return { note: created, created: true, alreadyLinked: false };
+  }
+
+  const existingFiles = parseStringList(targetNote.linkedClassFiles);
+  const alreadyLinked = existingFiles.some(
+    (item) => item.toLowerCase() === cleanLabel.toLowerCase()
+  );
+
+  if (alreadyLinked) {
+    return { note: targetNote, created: false, alreadyLinked: true };
+  }
+
+  const updated = await notesApi.update(targetNote.id, {
+    linkedClassFiles: [...existingFiles, cleanLabel],
+  });
+  return { note: updated, created: false, alreadyLinked: false };
+}
+
+function isVaultTextPreviewable(file) {
+  if (!file) return false;
+  if (file.fileType === "TXT") return true;
+  if (VAULT_TEXT_EXTENSIONS.has(file.extension)) return true;
+  return Boolean(file.mimeType && file.mimeType.startsWith("text/"));
+}
+
+function isVaultImagePreviewable(file) {
+  if (!file) return false;
+  return VAULT_IMAGE_EXTENSIONS.has(file.extension);
+}
+
+function createPreviewBlobUrl(file, fileType, textContent = null) {
+  if (fileType === "PDF") {
+    const pdfBlob =
+      file.type === "application/pdf"
+        ? file
+        : new Blob([file], { type: "application/pdf" });
+    return URL.createObjectURL(pdfBlob);
+  }
+  if ((fileType === "MD" || fileType === "TXT") && typeof textContent === "string") {
+    return URL.createObjectURL(
+      new Blob([textContent], { type: "text/plain;charset=utf-8" })
+    );
+  }
+  return URL.createObjectURL(file);
+}
+
+function openVaultHandleDb() {
+  return new Promise((resolve, reject) => {
+    if (typeof window === "undefined" || !window.indexedDB) {
+      reject(new Error("IndexedDB unavailable"));
+      return;
+    }
+    const req = window.indexedDB.open(VAULT_DB_NAME, 1);
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      if (!db.objectStoreNames.contains(VAULT_STORE_NAME)) {
+        db.createObjectStore(VAULT_STORE_NAME);
+      }
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error || new Error("Failed to open IndexedDB"));
+  });
+}
+
+async function saveVaultDirectoryHandle(handle) {
+  try {
+    const db = await openVaultHandleDb();
+    await new Promise((resolve, reject) => {
+      const tx = db.transaction(VAULT_STORE_NAME, "readwrite");
+      tx.objectStore(VAULT_STORE_NAME).put(handle, VAULT_HANDLE_KEY);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+    db.close();
+  } catch {
+    // IndexedDB persistence is optional; ignore storage restriction errors.
+  }
+}
+
+async function loadVaultDirectoryHandle() {
+  try {
+    const db = await openVaultHandleDb();
+    const handle = await new Promise((resolve, reject) => {
+      const tx = db.transaction(VAULT_STORE_NAME, "readonly");
+      const req = tx.objectStore(VAULT_STORE_NAME).get(VAULT_HANDLE_KEY);
+      req.onsuccess = () => resolve(req.result || null);
+      req.onerror = () => reject(req.error);
+    });
+    db.close();
+    return handle;
+  } catch {
+    return null;
+  }
+}
+
+// ----------------------------------------------------------------------------
 // 5. Browser Application & UI Wiring
 // ----------------------------------------------------------------------------
 
@@ -907,6 +1303,17 @@ function initApp() {
       priority: "all",
       status: "all",
     },
+    vaultFolderName: "",
+    vaultSourceMode: "", // "" | "fsa" | "fallback"
+    vaultDirectoryHandle: null,
+    vaultPendingHandle: null,
+    vaultFiles: [],
+    vaultPreviewFileId: null,
+    vaultFilters: {
+      search: "",
+      fileType: "all",
+      folder: "all",
+    },
   };
 
   // Core layout elements
@@ -914,6 +1321,7 @@ function initApp() {
   const heroSection = document.getElementById("heroSection");
   const notesSection = document.getElementById("notesSection");
   const roadmapSection = document.getElementById("roadmapSection");
+  const vaultSection = document.getElementById("vaultSection");
   const placeholderSection = document.getElementById("placeholderSection");
   const placeholderEyebrow = document.getElementById("placeholderEyebrow");
   const placeholderTitle = document.getElementById("placeholderTitle");
@@ -1013,6 +1421,40 @@ function initApp() {
   const emptyFocusTopicBtn = document.getElementById("emptyFocusTopicBtn");
   const emptyClearRoadmapFiltersBtn = document.getElementById("emptyClearRoadmapFiltersBtn");
 
+  // Class Notes Vault DOM elements
+  const vaultCountEl = document.getElementById("vaultCount");
+  const vaultOpenTodayNoteBtn = document.getElementById("vaultOpenTodayNoteBtn");
+  const vaultRefreshBtn = document.getElementById("vaultRefreshBtn");
+  const vaultLinkFolderBtn = document.getElementById("vaultLinkFolderBtn");
+  const vaultFallbackInput = document.getElementById("vaultFallbackInput");
+  const vaultFolderBadge = document.getElementById("vaultFolderBadge");
+  const vaultApiModeBadge = document.getElementById("vaultApiModeBadge");
+  const vaultStatusCopy = document.getElementById("vaultStatusCopy");
+  const vaultReconnectBtn = document.getElementById("vaultReconnectBtn");
+  const vaultFallbackTriggerLabel = document.getElementById("vaultFallbackTriggerLabel");
+  const vaultControls = document.getElementById("vaultControls");
+  const vaultSearchInput = document.getElementById("vaultSearchInput");
+  const vaultFolderFilter = document.getElementById("vaultFolderFilter");
+  const clearVaultFiltersBtn = document.getElementById("clearVaultFiltersBtn");
+  const vaultTypeFilters = document.getElementById("vaultTypeFilters");
+  const vaultFilesList = document.getElementById("vaultFilesList");
+  const vaultEmpty = document.getElementById("vaultEmpty");
+  const vaultEmptyTitle = document.getElementById("vaultEmptyTitle");
+  const vaultEmptyCopy = document.getElementById("vaultEmptyCopy");
+  const vaultEmptyLinkBtn = document.getElementById("vaultEmptyLinkBtn");
+  const vaultEmptyClearFiltersBtn = document.getElementById("vaultEmptyClearFiltersBtn");
+
+  // Vault Preview Modal elements
+  const vaultPreviewModal = document.getElementById("vaultPreviewModal");
+  const vaultModalTypeBadge = document.getElementById("vaultModalTypeBadge");
+  const vaultModalMeta = document.getElementById("vaultModalMeta");
+  const vaultModalTitle = document.getElementById("vaultModalTitle");
+  const vaultModalLinkTodayBtn = document.getElementById("vaultModalLinkTodayBtn");
+  const vaultModalNewTabLink = document.getElementById("vaultModalNewTabLink");
+  const vaultModalCloseBtn = document.getElementById("vaultModalCloseBtn");
+  const vaultModalBody = document.getElementById("vaultModalBody");
+
+  let activePreviewObjectUrl = null;
   let toastTimer = null;
 
   function showToast(message) {
@@ -1045,8 +1487,14 @@ function initApp() {
     if (roadmapSection) {
       roadmapSection.hidden = section !== "roadmap";
     }
+    if (vaultSection) {
+      vaultSection.hidden = section !== "vault";
+    }
     if (section === "roadmap") {
       updateLiveCountdowns();
+    }
+    if (section === "vault") {
+      renderVaultWorkspace();
     }
 
     const sectionMeta = {
@@ -1356,10 +1804,28 @@ function initApp() {
     if (selectedNote.linkedClassFiles && selectedNote.linkedClassFiles.length > 0) {
       viewerFilesBlock.hidden = false;
       for (const fileName of selectedNote.linkedClassFiles) {
-        const chip = document.createElement("span");
-        chip.className = "chip";
-        chip.textContent = fileName;
-        viewerFiles.appendChild(chip);
+        const lowerName = fileName.toLowerCase();
+        const matchingVaultFile = state.vaultFiles.find(
+          (entry) =>
+            entry.relativePath.toLowerCase() === lowerName ||
+            entry.name.toLowerCase() === lowerName
+        );
+        if (matchingVaultFile) {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "chip chip-btn";
+          btn.textContent = fileName;
+          btn.title = "Preview file from Class Notes Vault";
+          btn.addEventListener("click", () => {
+            openVaultFilePreview(matchingVaultFile);
+          });
+          viewerFiles.appendChild(btn);
+        } else {
+          const chip = document.createElement("span");
+          chip.className = "chip";
+          chip.textContent = fileName;
+          viewerFiles.appendChild(chip);
+        }
       }
     } else {
       viewerFilesBlock.hidden = true;
@@ -1400,6 +1866,489 @@ function initApp() {
     renderDetailPanel();
     populateTopicLinkedNoteSelect();
     renderRoadmapWorkspace();
+    renderVaultWorkspace();
+  }
+
+  // --------------------------------------------------------------------------
+  // Class Notes Vault UI Rendering, Preview & Today's Note Linking
+  // --------------------------------------------------------------------------
+
+  function supportsDirectoryPicker() {
+    return (
+      typeof window !== "undefined" &&
+      typeof window.showDirectoryPicker === "function"
+    );
+  }
+
+  function revokeActivePreviewUrl() {
+    if (activePreviewObjectUrl) {
+      URL.revokeObjectURL(activePreviewObjectUrl);
+      activePreviewObjectUrl = null;
+    }
+  }
+
+  function closeVaultPreviewModal() {
+    if (!vaultPreviewModal) return;
+    vaultPreviewModal.hidden = true;
+    state.vaultPreviewFileId = null;
+    if (vaultModalBody) vaultModalBody.innerHTML = "";
+    if (vaultModalNewTabLink) {
+      vaultModalNewTabLink.hidden = true;
+      vaultModalNewTabLink.removeAttribute("href");
+      vaultModalNewTabLink.removeAttribute("download");
+    }
+    revokeActivePreviewUrl();
+  }
+
+  function syncVaultModalLinkButton(vaultFile) {
+    if (!vaultModalLinkTodayBtn || !vaultFile) return;
+    const alreadyLinked = isFileLinkedToToday(vaultFile, state.notes);
+    vaultModalLinkTodayBtn.textContent = alreadyLinked
+      ? "Linked to Today's Note ✓"
+      : "Link to Today's Note";
+    vaultModalLinkTodayBtn.classList.toggle("is-linked", alreadyLinked);
+  }
+
+  async function linkVaultFileToTodayNote(vaultFile) {
+    const resourceLabel = getVaultResourceLabel(vaultFile);
+    const result = await attachResourceToTodayNote({
+      notes: state.notes,
+      notesApi,
+      resourceLabel,
+      preferredNoteId: state.selectedNoteId,
+    });
+
+    await refreshNotes(result.note.id);
+    if (state.vaultPreviewFileId === vaultFile.id) {
+      syncVaultModalLinkButton(vaultFile);
+    }
+
+    if (result.created) {
+      showToast(`Created Today's Note and linked ${vaultFile.name}.`);
+    } else if (result.alreadyLinked) {
+      showToast(`${vaultFile.name} is already linked to Today's Note.`);
+    } else {
+      showToast(`Linked ${vaultFile.name} to Today's Note.`);
+    }
+  }
+
+  async function openVaultFilePreview(vaultFile) {
+    if (!vaultPreviewModal || !vaultFile) return;
+
+    revokeActivePreviewUrl();
+    state.vaultPreviewFileId = vaultFile.id;
+    vaultPreviewModal.hidden = false;
+
+    const typeClass = `type-${vaultFile.fileType.toLowerCase()}`;
+    vaultModalTypeBadge.className = `vault-type-badge ${typeClass}`;
+    vaultModalTypeBadge.textContent = vaultFile.fileType;
+    vaultModalTitle.textContent = vaultFile.name;
+
+    const folderLabel = vaultFile.folderPath ? `/${vaultFile.folderPath}` : "/ (Root)";
+    vaultModalMeta.textContent = `${folderLabel} · ${formatFileSize(vaultFile.size)}`;
+    syncVaultModalLinkButton(vaultFile);
+
+    vaultModalBody.innerHTML = "<p class=\"vault-status-copy\">Loading preview…</p>";
+    vaultModalNewTabLink.hidden = true;
+    vaultModalNewTabLink.removeAttribute("href");
+    vaultModalNewTabLink.removeAttribute("download");
+
+    try {
+      const fileObj = vaultFile.handle
+        ? await vaultFile.handle.getFile()
+        : vaultFile.file;
+      if (!fileObj) {
+        throw new Error("File data is no longer available. Please refresh or re-link the folder.");
+      }
+
+      if (vaultFile.fileType === "PDF") {
+        const objectUrl = createPreviewBlobUrl(fileObj, "PDF");
+        activePreviewObjectUrl = objectUrl;
+        vaultModalNewTabLink.href = objectUrl;
+        vaultModalNewTabLink.hidden = false;
+
+        const iframe = document.createElement("iframe");
+        iframe.className = "vault-preview-frame";
+        iframe.src = objectUrl;
+        iframe.title = `${vaultFile.name} PDF preview`;
+        vaultModalBody.innerHTML = "";
+        vaultModalBody.appendChild(iframe);
+        return;
+      }
+
+      if (vaultFile.fileType === "MD") {
+        const text = await fileObj.text();
+        const objectUrl = createPreviewBlobUrl(fileObj, "MD", text);
+        activePreviewObjectUrl = objectUrl;
+        vaultModalNewTabLink.href = objectUrl;
+        vaultModalNewTabLink.hidden = false;
+
+        const wrapper = document.createElement("div");
+        wrapper.className = "markdown-body";
+        wrapper.innerHTML = renderMarkdownToSafeHtml(text);
+        vaultModalBody.innerHTML = "";
+        vaultModalBody.appendChild(wrapper);
+        return;
+      }
+
+      if (isVaultTextPreviewable(vaultFile)) {
+        const text = await fileObj.text();
+        const objectUrl = createPreviewBlobUrl(fileObj, "TXT", text);
+        activePreviewObjectUrl = objectUrl;
+        vaultModalNewTabLink.href = objectUrl;
+        vaultModalNewTabLink.hidden = false;
+
+        const pre = document.createElement("pre");
+        pre.className = "vault-text-preview";
+        pre.textContent = text;
+        vaultModalBody.innerHTML = "";
+        vaultModalBody.appendChild(pre);
+        return;
+      }
+
+      if (isVaultImagePreviewable(vaultFile)) {
+        const objectUrl = createPreviewBlobUrl(fileObj, vaultFile.fileType);
+        activePreviewObjectUrl = objectUrl;
+        vaultModalNewTabLink.href = objectUrl;
+        vaultModalNewTabLink.hidden = false;
+
+        const img = document.createElement("img");
+        img.className = "vault-image-preview";
+        img.src = objectUrl;
+        img.alt = vaultFile.name;
+        vaultModalBody.innerHTML = "";
+        vaultModalBody.appendChild(img);
+        return;
+      }
+
+      // PPTX or other binary formats: offer Blob URL open / download
+      const objectUrl = createPreviewBlobUrl(fileObj, vaultFile.fileType);
+      activePreviewObjectUrl = objectUrl;
+      vaultModalNewTabLink.href = objectUrl;
+      vaultModalNewTabLink.download = vaultFile.name;
+      vaultModalNewTabLink.hidden = false;
+
+      const card = document.createElement("div");
+      card.className = "vault-binary-preview";
+
+      const heading = document.createElement("h3");
+      heading.textContent =
+        vaultFile.fileType === "PPTX"
+          ? "PowerPoint Presentation (.pptx)"
+          : `${vaultFile.fileType} File Preview`;
+
+      const copy = document.createElement("p");
+      copy.textContent =
+        vaultFile.fileType === "PPTX"
+          ? "Browsers cannot render .pptx slides natively inline. Use the button below to open or download this presentation via Blob URL, or link it directly to Today's Note."
+          : "Inline preview is not supported for this file format. Open or download it via Blob URL below.";
+
+      const downloadBtn = document.createElement("a");
+      downloadBtn.className = "primary-btn vault-new-tab-link";
+      downloadBtn.href = objectUrl;
+      downloadBtn.download = vaultFile.name;
+      downloadBtn.target = "_blank";
+      downloadBtn.rel = "noopener noreferrer";
+      downloadBtn.textContent = `Open / Download ${vaultFile.name}`;
+
+      card.append(heading, copy, downloadBtn);
+      vaultModalBody.innerHTML = "";
+      vaultModalBody.appendChild(card);
+    } catch (err) {
+      vaultModalBody.innerHTML = "";
+      const errMsg = document.createElement("p");
+      errMsg.className = "form-error";
+      errMsg.textContent = err.message || "Unable to preview this file.";
+      vaultModalBody.appendChild(errMsg);
+    }
+  }
+
+  function hasActiveVaultFilters() {
+    return (
+      state.vaultFilters.search.trim() !== "" ||
+      state.vaultFilters.fileType !== "all" ||
+      state.vaultFilters.folder !== "all"
+    );
+  }
+
+  function populateVaultFolderFilter() {
+    if (!vaultFolderFilter) return;
+    const subfolders = getVaultSubfolders(state.vaultFiles);
+    const hasRootFiles = state.vaultFiles.some((file) => !file.folderPath);
+    const prevValue = state.vaultFilters.folder;
+
+    vaultFolderFilter.innerHTML = "";
+    const allOpt = document.createElement("option");
+    allOpt.value = "all";
+    allOpt.textContent = "All folders";
+    vaultFolderFilter.appendChild(allOpt);
+
+    if (hasRootFiles && subfolders.length > 0) {
+      const rootOpt = document.createElement("option");
+      rootOpt.value = "__root__";
+      rootOpt.textContent = "/ (Root folder)";
+      vaultFolderFilter.appendChild(rootOpt);
+    }
+
+    for (const folder of subfolders) {
+      const opt = document.createElement("option");
+      opt.value = folder;
+      opt.textContent = `/${folder}`;
+      vaultFolderFilter.appendChild(opt);
+    }
+
+    const validValues = new Set(["all", ...(hasRootFiles && subfolders.length > 0 ? ["__root__"] : []), ...subfolders]);
+    vaultFolderFilter.value = validValues.has(prevValue) ? prevValue : "all";
+    state.vaultFilters.folder = vaultFolderFilter.value;
+  }
+
+  function renderVaultTypePills() {
+    if (!vaultTypeFilters) return;
+    const counts = getVaultTypeCounts(state.vaultFiles);
+    const labels = {
+      all: "All",
+      PDF: "PDF",
+      MD: "MD",
+      TXT: "TXT",
+      PPTX: "PPTX",
+      OTHER: "Other",
+    };
+
+    const buttons = vaultTypeFilters.querySelectorAll(".vault-type-pill");
+    buttons.forEach((btn) => {
+      const type = btn.dataset.type;
+      const count = counts[type] ?? 0;
+      if (type === "OTHER") {
+        btn.hidden = count === 0 && state.vaultFilters.fileType !== "OTHER";
+      }
+      btn.textContent = `${labels[type] || type} (${count})`;
+      const isActive = state.vaultFilters.fileType === type;
+      btn.classList.toggle("active", isActive);
+      btn.setAttribute("aria-pressed", String(isActive));
+    });
+  }
+
+  function renderVaultStatusBanner() {
+    if (!vaultFolderBadge || !vaultApiModeBadge || !vaultStatusCopy) return;
+
+    const hasLoadedFiles = Boolean(state.vaultFolderName);
+    const hasPendingHandle = Boolean(state.vaultPendingHandle) && !hasLoadedFiles;
+
+    if (hasLoadedFiles) {
+      vaultFolderBadge.textContent = `/${state.vaultFolderName}`;
+      vaultApiModeBadge.textContent =
+        state.vaultSourceMode === "fsa"
+          ? "File System Access API"
+          : "Folder Input Fallback";
+      vaultStatusCopy.textContent = `${state.vaultFiles.length} file${state.vaultFiles.length === 1 ? "" : "s"} indexed locally across ${getVaultSubfolders(state.vaultFiles).length + 1} folder${getVaultSubfolders(state.vaultFiles).length === 0 ? "" : "s"}. Click any file to preview or link it to Today's Note.`;
+    } else if (hasPendingHandle) {
+      vaultFolderBadge.textContent = `/${state.vaultPendingHandle.name} (Permission needed)`;
+      vaultApiModeBadge.textContent = "Saved Folder Handle";
+      vaultStatusCopy.textContent =
+        "Your previous class notes folder handle is saved. Click Reconnect folder to grant read access for this session.";
+    } else {
+      vaultFolderBadge.textContent = "No folder linked";
+      vaultApiModeBadge.textContent = supportsDirectoryPicker()
+        ? "File System Access API Ready"
+        : "webkitdirectory Fallback Mode";
+      vaultStatusCopy.innerHTML =
+        "Link your local <code>/CyberSec_Class_Notes</code> folder to browse PDFs, Markdown notes, text files, and PPTX slides across all subfolders.";
+    }
+
+    if (vaultReconnectBtn) {
+      vaultReconnectBtn.hidden = !hasPendingHandle;
+    }
+    if (vaultRefreshBtn) {
+      vaultRefreshBtn.hidden = !(state.vaultSourceMode === "fsa" && state.vaultDirectoryHandle);
+    }
+
+    const today = getTodayDateString();
+    const hasTodayNote = state.notes.some((note) => note.date === today);
+    if (vaultOpenTodayNoteBtn) {
+      vaultOpenTodayNoteBtn.hidden = !hasTodayNote;
+    }
+  }
+
+  function renderVaultWorkspace() {
+    if (!vaultSection) return;
+    renderVaultStatusBanner();
+
+    const hasFolder = Boolean(state.vaultFolderName);
+    if (vaultControls) {
+      vaultControls.hidden = !hasFolder;
+    }
+
+    if (!hasFolder) {
+      vaultCountEl.textContent = "0";
+      vaultFilesList.innerHTML = "";
+      vaultEmpty.hidden = false;
+      vaultEmptyTitle.textContent = state.vaultPendingHandle
+        ? `Reconnect /${state.vaultPendingHandle.name}`
+        : "Link your CyberSec Class Notes folder";
+      vaultEmptyCopy.textContent = state.vaultPendingHandle
+        ? "Click Reconnect folder above to re-authorize browser read access, or select another folder."
+        : "Select your local /CyberSec_Class_Notes directory to recursively index teacher PDFs, Markdown, TXT, and PPTX files without uploading anything.";
+      vaultEmptyLinkBtn.hidden = false;
+      vaultEmptyClearFiltersBtn.hidden = true;
+      return;
+    }
+
+    populateVaultFolderFilter();
+    renderVaultTypePills();
+
+    const filtered = filterVaultFiles(state.vaultFiles, state.vaultFilters);
+    const activeFilters = hasActiveVaultFilters();
+
+    vaultCountEl.textContent = activeFilters
+      ? `${filtered.length} / ${state.vaultFiles.length}`
+      : String(state.vaultFiles.length);
+    clearVaultFiltersBtn.hidden = !activeFilters;
+
+    vaultFilesList.innerHTML = "";
+
+    if (filtered.length === 0) {
+      vaultEmpty.hidden = false;
+      if (state.vaultFiles.length === 0) {
+        vaultEmptyTitle.textContent = "Folder is empty";
+        vaultEmptyCopy.textContent =
+          "No files were found inside the selected directory or its subfolders.";
+        vaultEmptyLinkBtn.hidden = false;
+        vaultEmptyClearFiltersBtn.hidden = true;
+      } else {
+        vaultEmptyTitle.textContent = "No matching files";
+        vaultEmptyCopy.textContent =
+          "Try clearing your search query, subfolder filter, or file-type filter.";
+        vaultEmptyLinkBtn.hidden = true;
+        vaultEmptyClearFiltersBtn.hidden = false;
+      }
+      return;
+    }
+
+    vaultEmpty.hidden = true;
+    const today = getTodayDateString();
+
+    for (const vaultFile of filtered) {
+      const row = document.createElement("article");
+      row.className = "vault-file-row";
+      row.dataset.fileId = vaultFile.id;
+
+      const mainBtn = document.createElement("button");
+      mainBtn.type = "button";
+      mainBtn.className = "vault-file-main";
+      mainBtn.title = `Preview ${vaultFile.name}`;
+      mainBtn.addEventListener("click", () => {
+        openVaultFilePreview(vaultFile);
+      });
+
+      const typeBadge = document.createElement("span");
+      typeBadge.className = `vault-type-badge type-${vaultFile.fileType.toLowerCase()}`;
+      typeBadge.textContent = vaultFile.fileType;
+
+      const info = document.createElement("div");
+      info.className = "vault-file-info";
+
+      const nameEl = document.createElement("span");
+      nameEl.className = "vault-file-name";
+      nameEl.textContent = vaultFile.name;
+
+      const meta = document.createElement("div");
+      meta.className = "vault-file-meta";
+
+      const pathBadge = document.createElement("span");
+      pathBadge.className = "vault-file-path";
+      pathBadge.textContent = vaultFile.folderPath ? `/${vaultFile.folderPath}` : "/ (Root)";
+
+      const sizeEl = document.createElement("span");
+      sizeEl.textContent = formatFileSize(vaultFile.size);
+
+      meta.append(pathBadge, sizeEl);
+
+      if (vaultFile.lastModified) {
+        const modifiedEl = document.createElement("span");
+        modifiedEl.textContent = new Date(vaultFile.lastModified).toLocaleDateString("en-US", {
+          month: "short",
+          day: "numeric",
+          year: "numeric",
+        });
+        meta.appendChild(modifiedEl);
+      }
+
+      info.append(nameEl, meta);
+      mainBtn.append(typeBadge, info);
+
+      const actions = document.createElement("div");
+      actions.className = "vault-file-actions";
+
+      const linkedToday = isFileLinkedToToday(vaultFile, state.notes, today);
+      if (linkedToday) {
+        const linkedChip = document.createElement("span");
+        linkedChip.className = "chip vault-linked-chip";
+        linkedChip.textContent = "In Today's Note";
+        actions.appendChild(linkedChip);
+      }
+
+      const previewBtn = document.createElement("button");
+      previewBtn.type = "button";
+      previewBtn.className = "text-btn compact-btn";
+      previewBtn.textContent = "Preview";
+      previewBtn.addEventListener("click", () => {
+        openVaultFilePreview(vaultFile);
+      });
+
+      const linkBtn = document.createElement("button");
+      linkBtn.type = "button";
+      linkBtn.className = linkedToday
+        ? "primary-btn compact-btn vault-link-btn is-linked"
+        : "primary-btn compact-btn vault-link-btn";
+      linkBtn.textContent = linkedToday ? "Linked Today ✓" : "Link to Today's Note";
+      linkBtn.addEventListener("click", async () => {
+        await linkVaultFileToTodayNote(vaultFile);
+      });
+
+      actions.append(previewBtn, linkBtn);
+      row.append(mainBtn, actions);
+      vaultFilesList.appendChild(row);
+    }
+  }
+
+  async function loadDirectoryHandleIntoVault(dirHandle) {
+    const files = await collectDirectoryHandleFiles(dirHandle);
+    state.vaultDirectoryHandle = dirHandle;
+    state.vaultPendingHandle = null;
+    state.vaultFolderName = dirHandle.name || "CyberSec_Class_Notes";
+    state.vaultSourceMode = "fsa";
+    state.vaultFiles = files;
+    state.vaultFilters = { search: "", fileType: "all", folder: "all" };
+    if (vaultSearchInput) vaultSearchInput.value = "";
+    renderWorkspace();
+  }
+
+  async function promptVaultFolderSelection() {
+    if (!supportsDirectoryPicker()) {
+      if (vaultFallbackInput) {
+        vaultFallbackInput.click();
+      }
+      return;
+    }
+
+    try {
+      const dirHandle = await window.showDirectoryPicker({ mode: "read" });
+      await loadDirectoryHandleIntoVault(dirHandle);
+      await saveVaultDirectoryHandle(dirHandle);
+      showToast(
+        `Linked /${state.vaultFolderName} (${state.vaultFiles.length} file${state.vaultFiles.length === 1 ? "" : "s"}).`
+      );
+    } catch (err) {
+      if (err && err.name === "AbortError") {
+        showToast("Folder selection cancelled.");
+        return;
+      }
+      if (err && (err.name === "SecurityError" || err.name === "NotAllowedError")) {
+        showToast("Directory picker blocked by browser context. Use 'Use folder input' instead.");
+        return;
+      }
+      showToast(err?.message || "Unable to open folder. Try 'Use folder input'.");
+    }
   }
 
   // --------------------------------------------------------------------------
@@ -2143,19 +3092,181 @@ function initApp() {
     });
   }
 
+  // Event listeners: Class Notes Vault
+  if (vaultLinkFolderBtn) {
+    vaultLinkFolderBtn.addEventListener("click", promptVaultFolderSelection);
+  }
+  if (vaultEmptyLinkBtn) {
+    vaultEmptyLinkBtn.addEventListener("click", promptVaultFolderSelection);
+  }
+
+  if (vaultFallbackInput) {
+    vaultFallbackInput.addEventListener("change", (e) => {
+      const { folderName, files } = collectFallbackInputFiles(e.target.files);
+      if (files.length === 0) {
+        showToast("No files found in the selected folder.");
+        return;
+      }
+      state.vaultDirectoryHandle = null;
+      state.vaultPendingHandle = null;
+      state.vaultFolderName = folderName;
+      state.vaultSourceMode = "fallback";
+      state.vaultFiles = files;
+      state.vaultFilters = { search: "", fileType: "all", folder: "all" };
+      if (vaultSearchInput) vaultSearchInput.value = "";
+      vaultFallbackInput.value = "";
+      renderWorkspace();
+      showToast(`Linked /${folderName} (${files.length} file${files.length === 1 ? "" : "s"}).`);
+    });
+  }
+
+  if (vaultReconnectBtn) {
+    vaultReconnectBtn.addEventListener("click", async () => {
+      const handle = state.vaultPendingHandle;
+      if (!handle) return;
+      try {
+        const perm =
+          typeof handle.requestPermission === "function"
+            ? await handle.requestPermission({ mode: "read" })
+            : "granted";
+        if (perm === "granted") {
+          await loadDirectoryHandleIntoVault(handle);
+          showToast(`Reconnected /${state.vaultFolderName}.`);
+        } else {
+          showToast("Read permission was not granted.");
+        }
+      } catch (err) {
+        showToast(err?.message || "Unable to reconnect folder. Please select it again.");
+      }
+    });
+  }
+
+  if (vaultRefreshBtn) {
+    vaultRefreshBtn.addEventListener("click", async () => {
+      if (!state.vaultDirectoryHandle) return;
+      try {
+        await loadDirectoryHandleIntoVault(state.vaultDirectoryHandle);
+        showToast(`Refreshed /${state.vaultFolderName} (${state.vaultFiles.length} files).`);
+      } catch (err) {
+        showToast(err?.message || "Unable to refresh folder.");
+      }
+    });
+  }
+
+  if (vaultOpenTodayNoteBtn) {
+    vaultOpenTodayNoteBtn.addEventListener("click", () => {
+      const today = getTodayDateString();
+      const todayNote =
+        state.notes.find((n) => n.id === state.selectedNoteId && n.date === today) ||
+        state.notes.find((n) => n.date === today);
+      if (!todayNote) {
+        showToast("No note logged for today yet.");
+        return;
+      }
+      openLinkedNote(todayNote.id);
+    });
+  }
+
+  if (vaultSearchInput) {
+    vaultSearchInput.addEventListener("input", (e) => {
+      state.vaultFilters.search = e.target.value;
+      renderVaultWorkspace();
+    });
+  }
+
+  if (vaultFolderFilter) {
+    vaultFolderFilter.addEventListener("change", (e) => {
+      state.vaultFilters.folder = e.target.value;
+      renderVaultWorkspace();
+    });
+  }
+
+  if (vaultTypeFilters) {
+    vaultTypeFilters.addEventListener("click", (e) => {
+      const btn = e.target.closest(".vault-type-pill");
+      if (!btn) return;
+      state.vaultFilters.fileType = btn.dataset.type || "all";
+      renderVaultWorkspace();
+    });
+  }
+
+  function clearAllVaultFilters() {
+    state.vaultFilters.search = "";
+    state.vaultFilters.fileType = "all";
+    state.vaultFilters.folder = "all";
+    if (vaultSearchInput) vaultSearchInput.value = "";
+    if (vaultFolderFilter) vaultFolderFilter.value = "all";
+    renderVaultWorkspace();
+  }
+
+  if (clearVaultFiltersBtn) {
+    clearVaultFiltersBtn.addEventListener("click", clearAllVaultFilters);
+  }
+  if (vaultEmptyClearFiltersBtn) {
+    vaultEmptyClearFiltersBtn.addEventListener("click", clearAllVaultFilters);
+  }
+
+  if (vaultModalCloseBtn) {
+    vaultModalCloseBtn.addEventListener("click", closeVaultPreviewModal);
+  }
+
+  if (vaultPreviewModal) {
+    vaultPreviewModal.addEventListener("click", (e) => {
+      if (e.target === vaultPreviewModal) {
+        closeVaultPreviewModal();
+      }
+    });
+  }
+
+  if (vaultModalLinkTodayBtn) {
+    vaultModalLinkTodayBtn.addEventListener("click", async () => {
+      const activeFile = state.vaultFiles.find(
+        (file) => file.id === state.vaultPreviewFileId
+      );
+      if (activeFile) {
+        await linkVaultFileToTodayNote(activeFile);
+      }
+    });
+  }
+
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && vaultPreviewModal && !vaultPreviewModal.hidden) {
+      closeVaultPreviewModal();
+    }
+  });
+
   // Initialize
   setDailyQuote();
   renderQuickToolsBar();
   resetTopicForm();
-  Promise.all([notesApi.list(), roadmapApi.list()]).then(([notes, topics]) => {
-    state.notes = notes;
-    state.roadmapTopics = topics;
-    if (state.notes.length > 0) {
-      state.selectedNoteId = state.notes[0].id;
-      state.mode = "view";
+  Promise.all([notesApi.list(), roadmapApi.list(), loadVaultDirectoryHandle()]).then(
+    async ([notes, topics, savedHandle]) => {
+      state.notes = notes;
+      state.roadmapTopics = topics;
+      if (state.notes.length > 0) {
+        state.selectedNoteId = state.notes[0].id;
+        state.mode = "view";
+      }
+
+      if (savedHandle && supportsDirectoryPicker()) {
+        try {
+          const perm =
+            typeof savedHandle.queryPermission === "function"
+              ? await savedHandle.queryPermission({ mode: "read" })
+              : "prompt";
+          if (perm === "granted") {
+            await loadDirectoryHandleIntoVault(savedHandle);
+            return;
+          }
+          state.vaultPendingHandle = savedHandle;
+        } catch {
+          state.vaultPendingHandle = null;
+        }
+      }
+
+      renderWorkspace();
     }
-    renderWorkspace();
-  });
+  );
 
   setInterval(() => {
     if (state.activeSection === "roadmap") {
@@ -2199,5 +3310,22 @@ if (typeof module !== "undefined" && module.exports) {
     isSafeHttpUrl,
     parseStringList,
     isValidIsoDate,
+    VAULT_FILE_TYPES,
+    getVaultFileExtension,
+    classifyVaultFileType,
+    formatFileSize,
+    extractFolderFromRelativePath,
+    normalizeVaultFileEntry,
+    collectDirectoryHandleFiles,
+    collectFallbackInputFiles,
+    getVaultTypeCounts,
+    getVaultSubfolders,
+    filterVaultFiles,
+    getVaultResourceLabel,
+    isFileLinkedToToday,
+    buildTodayNoteForVaultFile,
+    attachResourceToTodayNote,
+    isVaultTextPreviewable,
+    isVaultImagePreviewable,
   };
 }

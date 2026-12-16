@@ -1309,6 +1309,419 @@ html, body {
   font-size: 12px;
 }
 
+/* Class Notes Vault Workspace */
+.vault-workspace {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 1.15rem;
+  padding: 1.75rem 2rem 2.5rem;
+  max-width: 1240px;
+  width: 100%;
+  margin: 0 auto;
+}
+
+.vault-status-card {
+  background: var(--paper-raised);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 1rem 1.25rem;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+
+.vault-status-info {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  flex: 1;
+  min-width: 240px;
+}
+
+.vault-status-title-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.vault-folder-badge {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--seal-dark);
+  background: rgba(181, 43, 53, 0.09);
+  border: 1px solid rgba(181, 43, 53, 0.2);
+  border-radius: 6px;
+  padding: 3px 9px;
+}
+
+.vault-status-copy {
+  margin: 0;
+  font-size: 13px;
+  color: var(--ink-soft);
+  line-height: 1.45;
+}
+
+.vault-status-copy code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 12px;
+  background: var(--paper);
+  border: 1px solid var(--linen);
+  border-radius: 4px;
+  padding: 1px 5px;
+  color: var(--seal-dark);
+}
+
+.vault-status-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.vault-fallback-label {
+  display: inline-flex;
+  align-items: center;
+  text-decoration: underline;
+}
+
+.vault-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.vault-type-pills {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+
+.vault-type-pill {
+  font-family: var(--font-body);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink-soft);
+  background: var(--paper-raised);
+  border: 1px solid var(--linen);
+  border-radius: 999px;
+  padding: 5px 12px;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.vault-type-pill:hover {
+  border-color: var(--seal);
+  color: var(--ink);
+}
+
+.vault-type-pill.active {
+  background: var(--seal);
+  border-color: var(--seal);
+  color: var(--paper-raised);
+}
+
+.vault-file-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+.vault-file-row {
+  background: var(--paper-raised);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 0.85rem 1.1rem;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+  transition: border-color 0.15s ease, transform 0.15s ease, background 0.15s ease;
+}
+
+.vault-file-row:hover {
+  border-color: rgba(181, 43, 53, 0.35);
+  background: #fffaf7;
+}
+
+.vault-file-main {
+  display: flex;
+  align-items: center;
+  gap: 0.85rem;
+  flex: 1;
+  min-width: 240px;
+  text-align: left;
+  background: transparent;
+  border: none;
+  padding: 0;
+  cursor: pointer;
+  color: inherit;
+  font-family: inherit;
+}
+
+.vault-file-main:focus-visible {
+  outline: 2px solid var(--seal);
+  outline-offset: 4px;
+  border-radius: 6px;
+}
+
+.vault-type-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 50px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  border-radius: 6px;
+  padding: 4px 8px;
+  flex-shrink: 0;
+  border: 1px solid var(--linen);
+  background: var(--paper);
+  color: var(--ink-soft);
+}
+
+.vault-type-badge.type-pdf {
+  color: var(--seal-dark);
+  background: rgba(181, 43, 53, 0.1);
+  border-color: rgba(181, 43, 53, 0.25);
+}
+
+.vault-type-badge.type-md {
+  color: var(--ok-sage);
+  background: var(--ok-sage-bg);
+  border-color: var(--ok-sage-border);
+}
+
+.vault-type-badge.type-txt {
+  color: var(--ink-soft);
+  background: rgba(230, 213, 195, 0.55);
+  border-color: var(--linen);
+}
+
+.vault-type-badge.type-pptx {
+  color: var(--warn-amber);
+  background: var(--warn-amber-bg);
+  border-color: var(--warn-amber-border);
+}
+
+.vault-file-info {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  min-width: 0;
+}
+
+.vault-file-name {
+  font-family: var(--font-display);
+  font-size: 15.5px;
+  font-weight: 700;
+  color: var(--ink);
+  word-break: break-word;
+}
+
+.vault-file-main:hover .vault-file-name {
+  color: var(--seal);
+  text-decoration: underline;
+}
+
+.vault-file-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  font-size: 12px;
+  color: var(--sage);
+}
+
+.vault-file-path {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 11.5px;
+  color: var(--ink-soft);
+  background: var(--paper);
+  border: 1px solid var(--linen);
+  border-radius: 5px;
+  padding: 1px 6px;
+}
+
+.vault-file-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.vault-linked-chip {
+  color: var(--ok-sage);
+  background: var(--ok-sage-bg);
+  border-color: var(--ok-sage-border);
+  font-weight: 600;
+}
+
+.vault-link-btn.is-linked {
+  background: var(--ok-sage-bg);
+  border-color: var(--ok-sage-border);
+  color: var(--ok-sage);
+}
+
+.vault-link-btn.is-linked:hover {
+  background: var(--ok-sage);
+  border-color: var(--ok-sage);
+  color: var(--paper-raised);
+}
+
+/* Vault Preview Modal */
+.vault-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(28, 12, 12, 0.55);
+  backdrop-filter: blur(2px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1.5rem;
+  z-index: 200;
+}
+
+.vault-modal {
+  background: var(--paper-raised);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  width: min(980px, 100%);
+  max-height: 90vh;
+  display: flex;
+  flex-direction: column;
+  box-shadow: 0 24px 60px rgba(28, 12, 12, 0.35);
+  overflow: hidden;
+}
+
+.vault-modal-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 1rem 1.25rem;
+  border-bottom: 1px solid var(--border);
+  background: var(--paper);
+  flex-wrap: wrap;
+}
+
+.vault-modal-title-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  min-width: 0;
+  flex: 1;
+}
+
+.vault-modal-badges {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.vault-modal-meta {
+  font-size: 12px;
+  color: var(--sage);
+  word-break: break-word;
+}
+
+.vault-modal-title {
+  font-family: var(--font-display);
+  font-size: 19px;
+  font-weight: 700;
+  color: var(--ink);
+  margin: 0;
+  word-break: break-word;
+}
+
+.vault-modal-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.vault-new-tab-link {
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+}
+
+.vault-modal-body {
+  padding: 1.25rem;
+  overflow: auto;
+  flex: 1;
+  background: var(--paper-raised);
+}
+
+.vault-preview-frame {
+  width: 100%;
+  height: 70vh;
+  border: 1px solid var(--linen);
+  border-radius: 8px;
+  background: #ffffff;
+}
+
+.vault-text-preview {
+  margin: 0;
+  padding: 1rem 1.15rem;
+  background: var(--paper);
+  border: 1px solid var(--linen);
+  border-radius: 8px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--ink-soft);
+  white-space: pre-wrap;
+  word-break: break-word;
+  overflow-x: auto;
+}
+
+.vault-image-preview {
+  display: block;
+  max-width: 100%;
+  max-height: 68vh;
+  margin: 0 auto;
+  border-radius: 8px;
+  border: 1px solid var(--linen);
+}
+
+.vault-binary-preview {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: 0.75rem;
+  padding: 2.5rem 1.5rem;
+  background: var(--paper);
+  border: 1px dashed var(--linen);
+  border-radius: 10px;
+}
+
+.vault-binary-preview h3 {
+  font-family: var(--font-display);
+  margin: 0;
+  font-size: 18px;
+  color: var(--ink);
+}
+
+.vault-binary-preview p {
+  margin: 0;
+  font-size: 13.5px;
+  color: var(--ink-soft);
+  max-width: 460px;
+  line-height: 1.5;
+}
+
 @media (max-width: 960px) {
   .notes-layout {
     grid-template-columns: 1fr;
@@ -1320,8 +1733,15 @@ html, body {
 
 @media (max-width: 720px) {
   .notes-workspace,
-  .roadmap-workspace {
+  .roadmap-workspace,
+  .vault-workspace {
     padding: 1.25rem 1rem 2rem;
+  }
+  .vault-modal-backdrop {
+    padding: 0.75rem;
+  }
+  .vault-preview-frame {
+    height: 60vh;
   }
   .form-grid,
   .roadmap-form-grid {

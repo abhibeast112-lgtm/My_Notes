@@ -36,6 +36,10 @@
           <span class="nav-icon">✎</span>
           <span>Notes</span>
         </a>
+        <a href="#" class="nav-item" data-section="vault">
+          <span class="nav-icon">▣</span>
+          <span>Class Notes Vault</span>
+        </a>
         <a href="#" class="nav-item" data-section="upload">
           <span class="nav-icon">⇧</span>
           <span>Upload</span>
@@ -412,6 +416,94 @@
         </div>
       </section>
 
+      <!-- Class Notes Vault Workspace -->
+      <section class="vault-workspace" id="vaultSection" hidden aria-label="Class Notes Vault">
+        <div class="notes-header">
+          <div>
+            <p class="notes-eyebrow">Teacher Resources &amp; Local Library</p>
+            <h1 class="notes-title">Class Notes Vault <span class="notes-count" id="vaultCount">0</span></h1>
+          </div>
+          <div class="notes-header-actions">
+            <button type="button" class="text-btn" id="vaultOpenTodayNoteBtn" hidden>View Today's Note</button>
+            <button type="button" class="text-btn" id="vaultRefreshBtn" hidden>Refresh folder</button>
+            <button type="button" class="primary-btn" id="vaultLinkFolderBtn">Link local folder</button>
+            <input
+              type="file"
+              id="vaultFallbackInput"
+              webkitdirectory
+              directory
+              multiple
+              hidden
+              aria-label="Select local class notes folder"
+            >
+          </div>
+        </div>
+
+        <!-- Folder Status & Reconnect Banner -->
+        <div class="vault-status-card" id="vaultStatusCard">
+          <div class="vault-status-info">
+            <div class="vault-status-title-row">
+              <span class="vault-folder-badge" id="vaultFolderBadge">No folder linked</span>
+              <span class="chip" id="vaultApiModeBadge">File System Access</span>
+            </div>
+            <p class="vault-status-copy" id="vaultStatusCopy">
+              Link your local <code>/CyberSec_Class_Notes</code> folder to browse PDFs, Markdown notes, text files, and PPTX slides across all subfolders.
+            </p>
+          </div>
+          <div class="vault-status-actions">
+            <button type="button" class="primary-btn compact-btn" id="vaultReconnectBtn" hidden>Reconnect folder</button>
+            <label for="vaultFallbackInput" class="text-btn compact-btn vault-fallback-label" id="vaultFallbackTriggerLabel">
+              Use folder input
+            </label>
+          </div>
+        </div>
+
+        <!-- Search & Type Filtering -->
+        <div class="vault-controls" id="vaultControls" hidden>
+          <div class="notes-filters" role="search" aria-label="Filter vault files">
+            <div class="filter-field filter-search">
+              <label for="vaultSearchInput" class="sr-only">Search class notes files</label>
+              <input
+                type="search"
+                id="vaultSearchInput"
+                class="input-control"
+                placeholder="Search filenames, subfolders, or file types..."
+              >
+            </div>
+            <div class="filter-field">
+              <label for="vaultFolderFilter" class="sr-only">Filter by subfolder</label>
+              <select id="vaultFolderFilter" class="input-control">
+                <option value="all">All folders</option>
+              </select>
+            </div>
+            <button type="button" class="text-btn" id="clearVaultFiltersBtn" hidden>Clear</button>
+          </div>
+
+          <div class="vault-type-pills" id="vaultTypeFilters" role="group" aria-label="Filter by file type">
+            <button type="button" class="vault-type-pill active" data-type="all" aria-pressed="true">All</button>
+            <button type="button" class="vault-type-pill" data-type="PDF" aria-pressed="false">PDF</button>
+            <button type="button" class="vault-type-pill" data-type="MD" aria-pressed="false">MD</button>
+            <button type="button" class="vault-type-pill" data-type="TXT" aria-pressed="false">TXT</button>
+            <button type="button" class="vault-type-pill" data-type="PPTX" aria-pressed="false">PPTX</button>
+            <button type="button" class="vault-type-pill" data-type="OTHER" aria-pressed="false" hidden>Other</button>
+          </div>
+        </div>
+
+        <!-- Vault Files List -->
+        <div class="vault-file-list" id="vaultFilesList"></div>
+
+        <div class="notes-empty" id="vaultEmpty">
+          <p class="notes-empty-title" id="vaultEmptyTitle">Link your CyberSec Class Notes folder</p>
+          <p class="notes-empty-copy" id="vaultEmptyCopy">
+            Select your local <code>/CyberSec_Class_Notes</code> directory to recursively index teacher PDFs, Markdown, TXT, and PPTX files without uploading anything.
+          </p>
+          <div class="notes-empty-actions">
+            <button type="button" class="primary-btn" id="vaultEmptyLinkBtn">Select folder</button>
+            <button type="button" class="text-btn" id="vaultEmptyClearFiltersBtn" hidden>Reset filters</button>
+          </div>
+        </div>
+      </section>
+
       <!-- Placeholder for other sections -->
       <section class="section-placeholder" id="placeholderSection" hidden>
         <p class="hero-eyebrow" id="placeholderEyebrow">Section</p>
@@ -420,6 +512,26 @@
         <button type="button" class="primary-btn" id="goToNotesBtn">Open Notes</button>
       </section>
 
+    </div>
+  </div>
+
+  <div class="vault-modal-backdrop" id="vaultPreviewModal" hidden role="dialog" aria-modal="true" aria-labelledby="vaultModalTitle">
+    <div class="vault-modal">
+      <div class="vault-modal-header">
+        <div class="vault-modal-title-wrap">
+          <div class="vault-modal-badges">
+            <span class="vault-type-badge" id="vaultModalTypeBadge">FILE</span>
+            <span class="vault-modal-meta" id="vaultModalMeta"></span>
+          </div>
+          <h2 class="vault-modal-title" id="vaultModalTitle">Preview</h2>
+        </div>
+        <div class="vault-modal-actions">
+          <button type="button" class="primary-btn compact-btn" id="vaultModalLinkTodayBtn">Link to Today's Note</button>
+          <a class="text-btn compact-btn vault-new-tab-link" id="vaultModalNewTabLink" target="_blank" rel="noopener noreferrer" hidden>Open in new tab ↗</a>
+          <button type="button" class="icon-btn" id="vaultModalCloseBtn" aria-label="Close preview">✕</button>
+        </div>
+      </div>
+      <div class="vault-modal-body" id="vaultModalBody"></div>
     </div>
   </div>
 
